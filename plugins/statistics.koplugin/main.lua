@@ -2153,13 +2153,14 @@ function ReaderStatistics:getReadingProgressStats(sdays)
     local one_day = 86400 -- one day in seconds
     local period_begin = now_stamp - ((sdays-1) * one_day) - from_begin_day
     local conn = SQ3.open(db_location)
+    local offset = not self.settings.calendar_use_day_time_shift and 0 or (self.settings.calendar_day_start_hour or 0) * 3600 + (self.settings.calendar_day_start_minute or 0) * 60
     local sql_stmt = [[
         SELECT dates,
                count(*)             AS pages,
                sum(sum_duration)    AS durations,
                start_time
         FROM   (
-                    SELECT strftime('%%Y-%%m-%%d', start_time, 'unixepoch', 'localtime') AS dates,
+                    SELECT strftime('%%Y-%%m-%%d', start_time-?, 'unixepoch', 'localtime') AS dates,
                            sum(duration)                                                 AS sum_duration,
                            start_time
                     FROM   page_stat
@@ -2169,7 +2170,13 @@ function ReaderStatistics:getReadingProgressStats(sdays)
         GROUP  BY dates
         ORDER  BY dates DESC;
     ]]
-    local result_book = conn:exec(string.format(sql_stmt, period_begin))
+    local stmt = conn:prepare(sql_stmt)
+
+    local result_book = stmt:reset()
+       :bind(offset, period_begin)
+       :resultset("i")
+
+    stmt:close()
     conn:close()
 
     if not result_book then return end
